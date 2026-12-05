@@ -101,3 +101,30 @@ def test_sure_moves_marche_des_deux_cotes():
 def test_le_bot_bat_hasard():
     end = arena.play([bot, arena.load("hasard")], seed=1)
     assert winner(end) == 0
+
+# --- étape 8 : vos test ------------------------------------------------
+def test_safe_moves_evite_son_propre_corps():
+    me = Snake(((6, 5), (5, 5), (5, 4), (4, 4), (4, 5), (4, 6), (5, 6)), RIGHT)
+    state = State((me,), (5, 3))
+    safe = bot.safe_moves(state, 0)
+    assert UP not in safe
+    assert LEFT not in safe
+    assert RIGHT in safe
+    assert DOWN in safe
+
+def test_move_privilegie_survie_au_fruit():
+    me = Snake(((3, 5), (4, 5), (5, 5)), RIGHT)
+    other = Snake(((4, 4), (5, 4), (6, 4)), RIGHT)
+    state = State((me, other), (6, 5))
+    assert bot.first_step(state, (5, 5), (6, 5)) == RIGHT
+    assert RIGHT in bot.safe_moves(state, 0)
+    assert RIGHT not in bot.sure_moves(state, 0)
+    assert bot.move(state, 0) == DOWN #la direction right ne garantie pas la survie de notre serpent donc on vérifie qu'il choisit au final de descendre plutôt que d'aller chercher le fruit
+
+def test_move_aucune_direction_totalement_sure():
+    me = Snake(((17, 0), (18, 0), (19, 0)), RIGHT)
+    other = Snake(((18, 1),), DOWN)
+    state = State((me, other), (19, 3))
+    assert bot.sure_moves(state, 0) == []
+    assert bot.safe_moves(state, 0) == [DOWN] #le serpent est concé : soit il va ds le mur, soi il descend (peut pas faire marche arrière)
+    assert bot.move(state, 0) == DOWN

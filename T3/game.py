@@ -96,37 +96,86 @@ def winner(state: State) -> int | None:
 # --- à vous ----------------------------------------------------------------------
 
 
-def step(state: State, moves: tuple[Direction, ...]) -> State:
+def step(state: State, moves: tuple[Direction, ...]) -> State: #la fonction renvoie un state
     """Joue un tour : `moves[i]` est la direction choisie pour le serpent i.
 
     Renvoie le nouvel état, sans rien modifier. Tous les serpents avancent en
     même temps, à partir du même état de départ.
     """
-    snake = state.snakes[0]
+    # Étape 1 : un seul serpent. Il avance d'une case (sa queue suit), ou grandit
+    # s'il mange le fruit (un nouveau fruit tombe : place_fruit), ou meurt s'il sort
+    # du plateau ou se mord (il garde alors son corps, avec alive=False).
+    # Étape 2 : le demi-tour est refusé. Étape 3 : deux serpents.
 
-    direction = moves[0]
-    if is_reverse(direction, snake.direction):
-        direction = snake.direction
+    # 1. Calcul des directions et des nouvelles têtes
+    directions = []
+    heads = []
 
-    head=next_head(snake,direction)
-    if not in_scope(head) or head in snake.body :
-        new_snake=Snake(snake.body,direction,False)
-        fruit=state.fruit
+    for i in range (len(state.snakes)):
+        direction= moves[i]
+        snake = state.snakes[i]
 
-    elif head==state.fruit :
-        new_body=snake.body+(head,)
-        new_snake=Snake(new_body,direction)
+        #pas de demi-tour
+        if is_reverse(direction, snake.direction):
+            direction = snake.direction
 
-        cases_occupées=set(new_body)
-        fruit=place_fruit(state.seed, state.turn + 1, cases_occupées)
+        directions.append(direction)
+        heads.append(next_head(snake, direction))
 
-    else :
-        new_body=snake.body[1:]+(head,)
-        new_snake=Snake(new_body,direction)
-        fruit=state.fruit
+    # 2. Construction des nouveaux serpents
+    new_snakes = []
+    fruit= state.fruit
+    fruit_est_mangé=False
 
-    return State((new_snake,),fruit,state.seed,state.turn+1)
+    for i in range (len(state.snakes)):
+        snake=state.snakes[i] #couple indice, élément
+        direction = directions[i]
+        head = heads[i]
 
+        # Collision avec son propre corps
+        collision = head in snake.body
 
+        # Collision avec le corps des autres serpents
+        for j in range (len(state.snakes)):
+            other=state.snakes[j]
+            if i != j and head in other.body:
+                collision = True
 
+        # Collision tête contre tête
+        for j in range(len(state.snakes)):
+            if i != j and head == heads[j]:
+                collision = True
 
+        # Collision avec un mur
+        if not in_scope(head):
+            collision = True
+
+        if not snake.alive: #facultatif, c une précaution
+            new_snake = snake
+
+        elif collision:
+            new_snake = Snake(snake.body, direction, False) # Le serpent meurt et conserve son corps
+
+        elif head == state.fruit:
+            # Le serpent mange et grandit
+            new_body = snake.body + (head,)
+            new_snake = Snake(new_body, direction)
+            fruit_est_mangé=True
+
+        else:
+            # Déplacement normal
+            new_body = snake.body[1:] + (head,)
+            new_snake = Snake(new_body, direction)
+
+        new_snakes.append(new_snake)
+
+    # 3. Apparition d'un nouveau fruit
+    if fruit_est_mangé :
+        occupied=set() #on cré un ensemble
+        for snake in new_snakes:
+            for tile in snake.body:
+                occupied.add(tile) #.add car on a un ensemble
+        fruit=place_fruit(state.seed,state.turn+1,occupied)
+
+    # 4. Renvoi du nouvel état
+    return State(tuple(new_snakes), fruit, state.seed, state.turn + 1)
