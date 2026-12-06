@@ -171,7 +171,7 @@ def step(state: State, moves: tuple[Direction, ...]) -> State: #la fonction renv
 
     # 3. Apparition d'un nouveau fruit
     if fruit_est_mangé :
-        occupied=set() #on cré un ensemble
+        occupied=set() #on crée un ensemble
         for snake in new_snakes:
             for tile in snake.body:
                 occupied.add(tile) #.add car on a un ensemble

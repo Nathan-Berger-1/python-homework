@@ -128,3 +128,19 @@ def test_move_aucune_direction_totalement_sure():
     assert bot.sure_moves(state, 0) == []
     assert bot.safe_moves(state, 0) == [DOWN] #le serpent est concé : soit il va ds le mur, soi il descend (peut pas faire marche arrière)
     assert bot.move(state, 0) == DOWN
+
+#test bonus 1 
+
+def test_move_refuse_couloir_ferme():
+    # Le serpent entoure le fruit avec son corps dans cet exemple.
+    me = Snake(((2, 2), (2, 1), (3, 1), (4, 1), (4, 2), (4, 3), (3, 3)), LEFT)
+    state = State((me,), (3, 2))
+
+    # Le fruit est accessible en allant à droite
+    assert bot.first_step(state, me.head(), state.fruit) == UP
+
+    # Mais cette direction ne laisse pas assez de place
+    assert bot.room(state, 0, UP) < len(me.body)
+
+    # Le bot doit donc refuser d'aller vers le fruit
+    assert bot.move(state, 0) != UP

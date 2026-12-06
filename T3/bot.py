@@ -6,9 +6,9 @@ L'arène appelle move(state, me) à chaque tour ; `me` est l'indice de votre
 serpent dans state.snakes. Pas de pygame ici : l'arène joue sans fenêtre.
 """
 
-from collections import deque  # noqa: F401  (pour l'étape 5)
+from collections import deque
 
-from game import DIRECTIONS, Direction, State, Tile, in_scope, is_reverse, step  # noqa: F401
+from game import DIRECTIONS, Direction, State, Tile, in_scope, is_reverse, step
 
 
 def safe_moves(state: State, me: int) -> list[Direction]:
@@ -123,6 +123,27 @@ def first_step(state: State, start: Tile, goal: Tile) -> Direction | None:
     #si goal est inaccessible
     return None
 
+
+def room(state: State, me: int, d: Direction) -> int:
+    """Nombre cases accessibles après coup d."""
+    moves = []
+    # On prépare les directions de tous les serpents
+    for i in range(len(state.snakes)):
+        if i == me:
+            moves.append(d)
+        else:
+            moves.append(state.snakes[i].direction)
+    # On simule le prochain tour
+    new_state = step(state, tuple(moves))
+    # Si serpent meurt, la place disponible est de 0
+    if not new_state.snakes[me].alive:
+        return 0
+    #Nouvelle position tête
+    head = new_state.snakes[me].head()
+    # On calcule le nombre de cases accessibles
+    return len(distances(new_state, head))
+
+
 def move(state: State, me: int) -> Direction:
     # Pour l'instant : tout droit. Étape 4 : une direction de safe_moves.
     # Étape 6 : vers le fruit, par le plus court chemin.
@@ -135,14 +156,25 @@ def move(state: State, me: int) -> Direction:
 
     direction= first_step(state, snake.head(), state.fruit) #première direction vers le fruit
 
-    #si cette direction est sûre
-    if direction in safe_m:
+    #si cette direction est sûre et laisse assez de place
+    if direction in safe_m and room(state, me, direction) >= len(snake.body) :
         return direction
 
-    #si la direction n'est pas sûre, on en choisit une qui est sûre
-    elif len(safe_m) > 0:
-        return safe_m[0]
+ # sinon,on cherche le coup sûr qui laisse le plus de place
+    best_move = None
+    best_room = 0
 
-    #si aucune direction n'est sûre (on continue alors tout droit)
+    for d in safe_m:
+        r = room(state, me, d)
+        if r > best_room:
+            best_room = r
+            best_move= d
+
+    # si on a trouvé un coup, on le joue
+    if best_move is not None:
+        return best_move
+
+
+    #sinon on continue tout droit
     else:
         return snake.direction
