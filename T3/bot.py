@@ -1,10 +1,15 @@
-"""T3 – votre bot : il reçoit l'état de la partie, et répond une direction.
+"""T3 – bot.py : corrigé commenté (étapes 4 à 7). C'est le bot `référence` du tournoi.
 
-Binôme : VOSKANIAN Séda, BERGER Nathan
-Bonus faits : 1, 2
+Lis-le de haut en bas, l'énoncé à côté. Deux idées :
 
-L'arène appelle move(state, me) à chaque tour ; `me` est l'indice de votre
-serpent dans state.snakes. Pas de pygame ici : l'arène joue sans fenêtre.
+1. ESSAYER au lieu de recalculer les règles : safe_moves et sure_moves ne savent
+   rien des murs ni des corps, elles appellent `step` et regardent si ton serpent
+   est vivant après. Ça n'est possible que parce que `step` est pure ;
+2. le PARCOURS EN LARGEUR : une file (deque), qui sort les cases dans l'ordre de
+   leur distance ; une case reçoit sa distance la première fois qu'on la voit.
+
+L'arène appelle move(state, me) à chaque tour ; `me` est l'indice de ton serpent
+dans state.snakes. Pas de pygame ici : l'arène joue sans fenêtre.
 """
 
 from collections import deque
@@ -17,63 +22,47 @@ def safe_moves(state: State, me: int) -> list[Direction]:
 
     Jamais de demi-tour dans la liste.
     """
-    safe_moves= []
-    snake= state.snakes[me] #on récupère notre serpent
-    # On teste les différentes directions possibles
-    for direction in DIRECTIONS:
-        #vérifie qu'on fait pas de demi-tour
-        if not is_reverse(direction, snake.direction):
-            moves = []
-            #directions des serpents
-            for i in range(len(state.snakes)):
-                if i == me:
-                    moves.append(direction)
-                else:
-                    moves.append(state.snakes[i].direction)
-
-            #on simule le prochain tour
-            new_state = step(state, tuple(moves))
-
-            #on vérifie si notre serpent survit
-            if new_state.snakes[me].alive:
-                safe_moves.append(direction)
-
-    return safe_moves
-
+    snake = state.snakes[me]
+    safe = []
+    for d in DIRECTIONS:
+        if is_reverse(d, snake.direction):
+            continue  # step le refuserait : ce coup reviendrait à aller tout droit
+        # Tout le monde va tout droit, sauf moi qui essaie d. On construit une liste
+        # (modifiable), et step reçoit un tuple : un tuple se compare, se hashe…
+        # (on y revient en S4, avec @cache).
+        moves = [s.direction for s in state.snakes]
+        moves[me] = d
+        if step(state, tuple(moves)).snakes[me].alive:
+            safe.append(d)
+    return safe
 
 
 def sure_moves(state: State, me: int) -> list[Direction]:
-    """Les directions où mon serpent survit au prochain tour, quoi que fasse l'autre.
-
-    En solo, ce sont les mêmes que safe_moves.
-    """
-    safe= safe_moves(state, me)
-    #en solo
-    if len(state.snakes)==1:
-        return safe
-    
-    sure= []
-    #on teste chaque direction de notre serpent
-    for direction in safe:
-        survival= True
-        #on teste chaque direction de l'adversaire
-        for other_direction in DIRECTIONS: #on ne vérifie pas si l'adversaire effectue un demi-tour, car notre fonction step() interdit déjà les demi-tours
-            moves=[]
-            for i in range(len(state.snakes)):
-                if i== me:
-                    moves.append(direction)
-                else:
-                    moves.append(other_direction)
-            new_state = step(state, tuple(moves)) #on simule un tour
-            if not new_state.snakes[me].alive:
-                survival = False
-        if survival: #si notre serpent survit dans tous les cas
-            sure.append(direction)
+    """Les directions où mon serpent survit au prochain tour, quoi que fasse l'autre."""
+    if len(state.snakes) == 1:
+        return safe_moves(state, me)
+    other = 1 - me  # 0 → 1, 1 → 0
+    sure = []
+    for d in safe_moves(state, me):
+        survives = True
+        # Supposer le pire : l'autre essaie ses 4 directions (un demi-tour est refusé
+        # par step, il revient à aller tout droit). d est sûre s'il n'y a AUCUNE réponse
+        # qui me tue.
+        for e in DIRECTIONS:
+            moves = [d, d]
+            moves[other] = e
+            if not step(state, tuple(moves)).snakes[me].alive:
+                survives = False
+        if survives:
+            sure.append(d)
     return sure
 
 
 def neighbours(state: State, tile: Tile) -> list[tuple[Direction, Tile]]:
     """Les cases libres voisines de `tile`, avec la direction pour y aller."""
+    # Un ensemble : `nxt not in obstacles` est immédiat, alors que dans une liste,
+    # Python compare case par case. ⚠️ Recalculé à chaque appel, donc pour chaque
+    # case visitée par le parcours : c'est lent (l'indice du bonus 5).
     obstacles = {t for snake in state.snakes for t in snake.body}
     result = []
     for d in DIRECTIONS:
@@ -85,97 +74,46 @@ def neighbours(state: State, tile: Tile) -> list[tuple[Direction, Tile]]:
 
 def distances(state: State, start: Tile) -> dict[Tile, int]:
     """La distance de `start` à chaque case libre atteignable (parcours en largeur)."""
-    dist= {start: 0} #on cré le dictionnaire des distances qui contient initialement que la case de départ
-    #Initialisation de la file des cases à visiter
-    queue= deque([start]) #création d'une file. FIFO (first in, first out)
-    while len(queue) > 0: #tant qu'il reste des cases à visiter
-        # On récupère et retire la plus ancienne case
-        tile= queue.popleft()
-        # On récupère les cases voisines libres
-        voisins =neighbours(state, tile)
-        for voisin in voisins:
-            other= voisin[1]
-            if other not in dist: #si la case n'a pas encore été visitée
-                dist[other] =dist[tile] + 1 #calcul de sa distance, on l'ajoute au dictionnaire
-                queue.append(other) # on ajoute la case à la file
+    dist = {start: 0}  # vu = a une distance : pas besoin d'un ensemble `visited` à part
+    queue = deque([start])
+    while queue:
+        tile = queue.popleft()  # la plus ancienne : popleft est immédiat, list.pop(0) ne l'est pas
+        for _, nxt in neighbours(state, tile):
+            # Le test AVANT d'ajouter à la file : sinon une case entre plusieurs fois
+            # dans la file, et le parcours devient très lent.
+            if nxt not in dist:
+                dist[nxt] = dist[tile] + 1
+                queue.append(nxt)
     return dist
-
 
 
 def first_step(state: State, start: Tile, goal: Tile) -> Direction | None:
     """La première direction d'un plus court chemin de `start` à `goal`, ou None."""
-    first= {start: None} #création du dictionnaire
-    queue = deque([start]) #création de la file
-    while len(queue)>0:
-        tile= queue.popleft()
-        if tile== goal: #si on a atteint le goal
+    first = {start: None}
+    queue = deque([start])
+    while queue:
+        tile = queue.popleft()
+        if tile == goal:
             return first[tile]
-        # Recherche des cases voisines libres
-        for voisin in neighbours(state, tile):
-            direction= voisin[0]
-            other= voisin[1]
-            #si la case n'a pas encore été explorée
-            if other not in first:
-                if tile== start:
-                    first[other] = direction
-                else:
-                    first[other]= first[tile]
-                queue.append(other)
-    #si goal est inaccessible
+        for d, nxt in neighbours(state, tile):
+            if nxt not in first:
+                # Les voisines du départ retiennent la direction qui y va ; les autres
+                # héritent de la case d'où on les a vues : c'est le PREMIER pas du chemin.
+                first[nxt] = d if tile == start else first[tile]
+                queue.append(nxt)
     return None
 
 
-def room(state: State, me: int, d: Direction) -> int:
-    """Nombre cases accessibles après coup d."""
-    moves = []
-    # On prépare les directions de tous les serpents
-    for i in range(len(state.snakes)):
-        if i == me:
-            moves.append(d)
-        else:
-            moves.append(state.snakes[i].direction)
-    # On simule le prochain tour
-    new_state = step(state, tuple(moves))
-    # Si serpent meurt, la place disponible est de 0
-    if not new_state.snakes[me].alive:
-        return 0
-    #Nouvelle position tête
-    head = new_state.snakes[me].head()
-    # On calcule le nombre de cases accessibles
-    return len(distances(new_state, head))
-
-
 def move(state: State, me: int) -> Direction:
-    # Pour l'instant : tout droit. Étape 4 : une direction de safe_moves.
-    # Étape 6 : vers le fruit, par le plus court chemin.
-    # Étape 7 : les directions de sure_moves d'abord, celles de safe_moves à défaut.
     snake = state.snakes[me]
-    safe_m= sure_moves(state, me) #les directions sûres
-    #si aucune direction ne garantit la survie
-    if len(safe_m)== 0:
-        safe_m= safe_moves(state, me)
-
-    direction= first_step(state, snake.head(), state.fruit) #première direction vers le fruit
-
-    #si cette direction est sûre et laisse assez de place
-    if direction in safe_m and room(state, me, direction) >= len(snake.body) :
-        return direction
-
- # sinon,on cherche le coup sûr qui laisse le plus de place
-    best_move = None
-    best_room = 0
-
-    for d in safe_m:
-        r = room(state, me, d)
-        if r > best_room:
-            best_room = r
-            best_move= d
-
-    # si on a trouvé un coup, on le joue
-    if best_move is not None:
-        return best_move
-
-
-    #sinon on continue tout droit
-    else:
-        return snake.direction
+    safe = sure_moves(state, me)
+    # `if not safe` : une liste vide est fausse. Pas besoin de `len(safe) == 0`,
+    # ni de `safe != []`. On en reparle en S4, avec `or`.
+    if not safe:
+        safe = safe_moves(state, me)  # rien de sûr : on parie que l'autre va tout droit
+    d = first_step(state, snake.head(), state.fruit)
+    if d in safe:
+        return d
+    if safe:
+        return safe[0]
+    return snake.direction  # perdu d'avance

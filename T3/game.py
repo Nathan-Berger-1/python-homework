@@ -1,6 +1,11 @@
-"""T3 – le cœur du jeu : les règles du Snake à deux, sans rien dessiner.
+"""T3 – game.py : corrigé commenté (étapes 1 à 3).
 
-Ce fichier n'importe pas pygame : les tests, votre bot et l'arène du tournoi
+Lis-le de haut en bas, l'énoncé à côté. Tout le fichier sert une seule idée de
+la séance 3 : l'état de la partie est une VALEUR. `step` ne modifie rien ; elle
+reçoit l'état et les coups du tour, et renvoie l'état suivant. C'est ce qui permet
+à ton bot d'essayer un coup (safe_moves, sure_moves) sans toucher à la vraie partie.
+
+Ce fichier n'importe pas pygame : les tests, ton bot et l'arène du tournoi
 l'importent sans ouvrir de fenêtre. L'affichage vit dans render.py.
 """
 
@@ -96,86 +101,52 @@ def winner(state: State) -> int | None:
 # --- à vous ----------------------------------------------------------------------
 
 
-def step(state: State, moves: tuple[Direction, ...]) -> State: #la fonction renvoie un state
+def step(state: State, moves: tuple[Direction, ...]) -> State:
     """Joue un tour : `moves[i]` est la direction choisie pour le serpent i.
 
     Renvoie le nouvel état, sans rien modifier. Tous les serpents avancent en
     même temps, à partir du même état de départ.
     """
-    # Étape 1 : un seul serpent. Il avance d'une case (sa queue suit), ou grandit
-    # s'il mange le fruit (un nouveau fruit tombe : place_fruit), ou meurt s'il sort
-    # du plateau ou se mord (il garde alors son corps, avec alive=False).
-    # Étape 2 : le demi-tour est refusé. Étape 3 : deux serpents.
+    # Une seule fonction pour le solo et le duel : `moves` a autant de directions
+    # que de serpents, et tout se fait « pour chaque serpent ». Plusieurs rendus
+    # avaient un `if len(state.snakes) == 1:` avec deux copies des règles : la
+    # moindre correction est alors à faire deux fois, et on en oublie une.
 
-    # 1. Calcul des directions et des nouvelles têtes
-    directions = []
-    heads = []
+    # 1. le demi-tour est refusé : le serpent garde sa direction (étape 2).
+    #    C'est ici, une fois par tour, que la règle est appliquée : deux touches
+    #    tapées dans le même tour ne peuvent plus faire faire demi-tour (le bug du T1).
+    directions = [
+        snake.direction if is_reverse(move, snake.direction) else move
+        for snake, move in zip(state.snakes, moves)
+    ]
+    # 2. toutes les têtes, calculées sur l'état de DÉPART (étape 3) : les coups sont
+    #    simultanés. Construire le serpent 0 avant de regarder où va le serpent 1,
+    #    c'est rendre le résultat dépendant de l'ordre (cf. « Qui joue en premier ? »).
+    heads = [next_head(snake, d) for snake, d in zip(state.snakes, directions)]
+    occupied = {tile for snake in state.snakes for tile in snake.body}
 
-    for i in range (len(state.snakes)):
-        direction= moves[i]
-        snake = state.snakes[i]
+    # `occupied` contient la queue : on meurt en entrant sur la case que la queue
+    # quitte, comme en T1. C'est la règle choisie, et le test se_mordre_tue la fixe.
 
-        #pas de demi-tour
-        if is_reverse(direction, snake.direction):
-            direction = snake.direction
-
-        directions.append(direction)
-        heads.append(next_head(snake, direction))
-
-    # 2. Construction des nouveaux serpents
-    new_snakes = []
-    fruit= state.fruit
-    fruit_est_mangé=False
-
-    for i in range (len(state.snakes)):
-        snake=state.snakes[i] #couple indice, élément
-        direction = directions[i]
-        head = heads[i]
-
-        # Collision avec son propre corps
-        collision = head in snake.body
-
-        # Collision avec le corps des autres serpents
-        for j in range (len(state.snakes)):
-            other=state.snakes[j]
-            if i != j and head in other.body:
-                collision = True
-
-        # Collision tête contre tête
-        for j in range(len(state.snakes)):
-            if i != j and head == heads[j]:
-                collision = True
-
-        # Collision avec un mur
-        if not in_scope(head):
-            collision = True
-
-        if not snake.alive: #facultatif, c une précaution
-            new_snake = snake
-
-        elif collision:
-            new_snake = Snake(snake.body, direction, False) # Le serpent meurt et conserve son corps
-
+    snakes = []
+    ate = False
+    for snake, direction, head in zip(state.snakes, directions, heads):
+        # heads.count(head) > 1 : une autre tête arrive sur la même case, tête contre tête.
+        if not in_scope(head) or head in occupied or heads.count(head) > 1:
+            snakes.append(Snake(snake.body, direction, alive=False))  # mort, il garde son corps
         elif head == state.fruit:
-            # Le serpent mange et grandit
-            new_body = snake.body + (head,)
-            new_snake = Snake(new_body, direction)
-            fruit_est_mangé=True
-
+            # Le corps est un tuple : on en construit un nouveau. `(head,)`, avec la
+            # virgule, est un tuple d'un élément ; `(head)` n'est que `head`.
+            snakes.append(Snake(snake.body + (head,), direction))
+            ate = True
         else:
-            # Déplacement normal
-            new_body = snake.body[1:] + (head,)
-            new_snake = Snake(new_body, direction)
+            snakes.append(Snake(snake.body[1:] + (head,), direction))
 
-        new_snakes.append(new_snake)
-
-    # 3. Apparition d'un nouveau fruit
-    if fruit_est_mangé :
-        occupied=set() #on crée un ensemble
-        for snake in new_snakes:
-            for tile in snake.body:
-                occupied.add(tile) #.add car on a un ensemble
-        fruit=place_fruit(state.seed,state.turn+1,occupied)
-
-    # 4. Renvoi du nouvel état
-    return State(tuple(new_snakes), fruit, state.seed, state.turn + 1)
+    # Le nouveau fruit tombe sur une case libre du NOUVEL état ; le hasard dépend de
+    # (graine, tour) : une partie rejouée retombe sur les mêmes fruits.
+    fruit = state.fruit
+    if ate:
+        fruit = place_fruit(state.seed, state.turn + 1, {t for s in snakes for t in s.body})
+    # Un nouvel état, turn + 1. Rien n'a été modifié : l'appelant écrit
+    # `state = step(state, moves)`, et l'ancien état existe toujours.
+    return State(tuple(snakes), fruit, state.seed, state.turn + 1)
